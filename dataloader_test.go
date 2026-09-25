@@ -253,8 +253,47 @@ func TestLoader(t *testing.T) {
 		identityLoader, _ := IDLoader[string](0)
 		ctx := context.Background()
 		future := identityLoader.LoadMany(ctx, []string{"1", "2", "3"})
-		go future()
-		go future()
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		results := make([][]string, 2)
+		wg.Add(len(results))
+		run := func(i int) {
+			defer wg.Done()
+			<-start
+			results[i], _ = future()
+		}
+		go run(0)
+		go run(1)
+		close(start)
+		wg.Wait()
+
+		expected := []string{"1", "2", "3"}
+		for _, result := range results {
+			if !reflect.DeepEqual(result, expected) {
+				t.Errorf("Expected %#v, got %#v", expected, result)
+			}
+		}
+	})
+
+	t.Run("test thunkmany returns the same result on repeated calls", func(t *testing.T) {
+		t.Parallel()
+		identityLoader, loadCalls := IDLoader[string](0)
+		ctx := context.Background()
+		future := identityLoader.LoadMany(ctx, []string{"1", "2", "3"})
+		values1, errs1 := future()
+		values2, errs2 := future()
+
+		if !reflect.DeepEqual(values1, values2) {
+			t.Errorf("Expected repeated calls to return %#v, got %#v", values1, values2)
+		}
+		if errs1 != nil || errs2 != nil {
+			t.Errorf("Expected nil errors, got %#v and %#v", errs1, errs2)
+		}
+
+		expected := [][]string{{"1", "2", "3"}}
+		if !reflect.DeepEqual(*loadCalls, expected) {
+			t.Errorf("Expected load calls %#v, got %#v", expected, *loadCalls)
+		}
 	})
 
 	t.Run("test Load Many Method Panic Safety", func(t *testing.T) {

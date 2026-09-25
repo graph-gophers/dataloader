@@ -329,52 +329,31 @@ func (l *Loader[K, V]) Flush() {
 func (l *Loader[K, V]) LoadMany(originalContext context.Context, keys []K) ThunkMany[V] {
 	ctx, finish := l.tracer.TraceLoadMany(originalContext, keys)
 
-	var (
-		length = len(keys)
-		data   = make([]V, length)
-		errors = make([]error, length)
-		result atomic.Pointer[ResultMany[V]]
-		wg     sync.WaitGroup
-		done   = make(chan struct{})
-	)
-
-	resolve := func(ctx context.Context, i int) {
-		defer wg.Done()
-		thunk := l.Load(ctx, keys[i])
-		result, err := thunk()
-		data[i] = result
-		errors[i] = err
+	thunks := make([]Thunk[V], len(keys))
+	for i, key := range keys {
+		thunks[i] = l.Load(ctx, key)
 	}
 
-	wg.Add(length)
-	for i := range keys {
-		go resolve(ctx, i)
-	}
+	thunkMany := sync.OnceValues(func() ([]V, []error) {
+		data := make([]V, len(thunks))
+		errs := make([]error, len(thunks))
+		hasErr := false
 
-	go func() {
-		defer close(done)
-		wg.Wait()
+		for i, thunk := range thunks {
+			data[i], errs[i] = thunk()
+			hasErr = hasErr || errs[i] != nil
+		}
 
 		// errs is nil unless there exists a non-nil error.
 		// This prevents dataloader from returning a slice of all-nil errors.
-		var errs []error
-		for _, e := range errors {
-			if e != nil {
-				errs = errors
-				break
-			}
+		if !hasErr {
+			errs = nil
 		}
 
-		result.Store(&ResultMany[V]{Data: data, Error: errs})
-	}()
-
-	thunkMany := func() ([]V, []error) {
-		<-done
-		r := result.Load()
-		return r.Data, r.Error
-	}
-
+		return data, errs
+	})
 	defer finish(thunkMany)
+
 	return thunkMany
 }
 
