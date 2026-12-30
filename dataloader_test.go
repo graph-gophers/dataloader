@@ -633,6 +633,34 @@ func TestLoader(t *testing.T) {
 
 }
 
+func TestPrimeAndLoadAgreeOnCachedValue(t *testing.T) {
+	ctx := t.Context()
+	loader, _ := IDLoader[int](0, WithWait[int, int](time.Hour))
+	const keys = 1000
+	var wg sync.WaitGroup
+	var loads [keys]Thunk[int]
+	for key := range keys {
+		wg.Go(func() { loader.Prime(ctx, key, -1) })
+		loads[key] = loader.Load(ctx, key)
+	}
+	wg.Wait()
+	loader.Flush()
+
+	for key, load := range loads {
+		got, err := load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cached, err := loader.Load(ctx, key)()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cached != got {
+			t.Fatalf("key %d: Load returned %d, subsequent Load returned %d", key, got, cached)
+		}
+	}
+}
+
 // test helpers
 func IDLoader[K comparable](max int, options ...Option[K, K]) (*Loader[K, K], *[][]K) {
 	var mu sync.Mutex

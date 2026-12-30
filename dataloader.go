@@ -398,6 +398,9 @@ func (l *Loader[K, V]) ClearAll() Interface[K, V] {
 // Prime adds the provided key and value to the cache. If the key already exists, no change is made.
 // Returns self for method chaining
 func (l *Loader[K, V]) Prime(ctx context.Context, key K, value V) Interface[K, V] {
+	l.cacheLock.Lock()
+	defer l.cacheLock.Unlock()
+
 	if _, ok := l.cache.Get(ctx, key); !ok {
 		thunk := func() (V, error) {
 			return value, nil
