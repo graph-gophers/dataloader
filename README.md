@@ -42,6 +42,19 @@ if err != nil {
 log.Printf("value: %#v", result)
 ```
 
+### Returning results by value
+
+If your batch function builds a `[]dataloader.Result[V]`, pass
+`dataloader.WrapCompactBatch(batchFn)` to `dataloader.NewBatchedLoader`.
+The adapter points into that slice, avoiding a separate allocation per
+result. Return one result per key in order. A zero result is valid, so set
+`Error` to `dataloader.ErrNoResultProvided` for a missing entry.
+
+This works best when the whole batch has a similar lifetime, such as in a
+request-scoped cache. Keeping one thunk keeps the entire result slice alive.
+Do not reuse that slice for another batch. If entries need to be collected
+independently, return individually allocated results with `BatchFunc`.
+
 ### Don't need/want to use context?
 You're welcome to install the v1 version of this library.
 
