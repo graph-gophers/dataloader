@@ -40,6 +40,27 @@ var ErrNoResultProvided = errors.New("no result provided")
 // The keys passed to this function are guaranteed to be unique
 type BatchFunc[K comparable, V any] func(context.Context, []K) []*Result[V]
 
+// WrapCompactBatch adapts a function returning a slice of values to a [BatchFunc].
+// Return one result per key in the same order. A zero Result is a successful
+// zero value. Set Result.Error to [ErrNoResultProvided] for a missing result.
+//
+// The adapter allocates one slice of pointers into the returned slice, without
+// copying each result. Do not modify or reuse the backing array after returning
+// it. A single cached thunk can keep the entire batch of results alive.
+func WrapCompactBatch[K comparable, V any](batch func(context.Context, []K) []Result[V]) BatchFunc[K, V] {
+	return func(ctx context.Context, keys []K) []*Result[V] {
+		results := batch(ctx, keys)
+		if results == nil {
+			return nil
+		}
+		ptrs := make([]*Result[V], len(results))
+		for i := range results {
+			ptrs[i] = &results[i]
+		}
+		return ptrs
+	}
+}
+
 // Result is the data structure that a BatchFunc returns.
 // It contains the resolved data, and any errors that may have occurred while fetching the data.
 type Result[V any] struct {
